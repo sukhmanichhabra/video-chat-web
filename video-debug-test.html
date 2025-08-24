@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Display Debug Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background: #333;
+            color: white;
+        }
+        
+        .video-container {
+            display: flex;
+            gap: 20px;
+            margin: 20px 0;
+        }
+        
+        .video-section {
+            border: 2px solid #555;
+            padding: 10px;
+            border-radius: 8px;
+            background: #222;
+        }
+        
+        video {
+            width: 300px;
+            height: 200px;
+            background: #000;
+            border: 1px solid #ccc;
+        }
+        
+        .debug-info {
+            margin-top: 10px;
+            font-size: 12px;
+            background: #444;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        button:hover {
+            background: #0056b3;
+        }
+        
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        
+        .success { background: #28a745; }
+        .error { background: #dc3545; }
+        .warning { background: #ffc107; color: black; }
+        .info { background: #17a2b8; }
+    </style>
+</head>
+<body>
+    <h1>Video Display Debug Test</h1>
+    <p>This page will help debug video display issues in WebRTC applications.</p>
+    
+    <div class="status" id="status">Ready to start testing...</div>
+    
+    <button onclick="startLocalVideo()">Start Local Video</button>
+    <button onclick="simulateRemoteStream()">Simulate Remote Stream</button>
+    <button onclick="testAutoplay()">Test Autoplay Policies</button>
+    <button onclick="clearLogs()">Clear Logs</button>
+    
+    <div class="video-container">
+        <div class="video-section">
+            <h3>Local Video</h3>
+            <video id="localVideo" autoplay muted playsinline></video>
+            <div class="debug-info" id="localDebug">Local video status: Not started</div>
+        </div>
+        
+        <div class="video-section">
+            <h3>Simulated Remote Video</h3>
+            <video id="remoteVideo" autoplay playsinline></video>
+            <div class="debug-info" id="remoteDebug">Remote video status: Not started</div>
+        </div>
+    </div>
+    
+    <div class="debug-info" id="logs" style="max-height: 300px; overflow-y: auto;">
+        <h3>Debug Logs:</h3>
+    </div>
+
+    <script>
+        let localStream = null;
+        let simulatedRemoteStream = null;
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logElement = document.getElementById('logs');
+            const logEntry = document.createElement('div');
+            logEntry.innerHTML = `[${timestamp}] ${message}`;
+            logEntry.className = type;
+            logElement.appendChild(logEntry);
+            logElement.scrollTop = logElement.scrollHeight;
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+        
+        function updateStatus(message, type = 'info') {
+            const statusElement = document.getElementById('status');
+            statusElement.textContent = message;
+            statusElement.className = `status ${type}`;
+            log(message, type);
+        }
+        
+        async function startLocalVideo() {
+            try {
+                updateStatus('Requesting camera access...', 'info');
+                
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480 },
+                    audio: true
+                });
+                
+                const localVideo = document.getElementById('localVideo');
+                localVideo.srcObject = localStream;
+                
+                localVideo.onloadedmetadata = () => {
+                    log('Local video metadata loaded');
+                    document.getElementById('localDebug').innerHTML = `
+                        Local video status: Playing<br>
+                        Tracks: ${localStream.getTracks().length}<br>
+                        Video tracks: ${localStream.getVideoTracks().length}<br>
+                        Audio tracks: ${localStream.getAudioTracks().length}<br>
+                        Resolution: ${localVideo.videoWidth}x${localVideo.videoHeight}
+                    `;
+                };
+                
+                localVideo.onplay = () => {
+                    log('Local video started playing', 'success');
+                    updateStatus('Local video is playing successfully', 'success');
+                };
+                
+                localVideo.onerror = (e) => {
+                    log(`Local video error: ${e.target.error}`, 'error');
+                    updateStatus('Local video error', 'error');
+                };
+                
+                await localVideo.play();
+                
+            } catch (error) {
+                log(`Error accessing camera: ${error.message}`, 'error');
+                updateStatus(`Camera access failed: ${error.message}`, 'error');
+                document.getElementById('localDebug').innerHTML = `Error: ${error.message}`;
+            }
+        }
+        
+        async function simulateRemoteStream() {
+            if (!localStream) {
+                updateStatus('Please start local video first', 'warning');
+                return;
+            }
+            
+            try {
+                updateStatus('Creating simulated remote stream...', 'info');
+                
+                // Clone the local stream to simulate a remote stream
+                simulatedRemoteStream = localStream.clone();
+                
+                const remoteVideo = document.getElementById('remoteVideo');
+                remoteVideo.srcObject = simulatedRemoteStream;
+                
+                log('Simulated remote stream created');
+                log(`Remote stream tracks: ${simulatedRemoteStream.getTracks().length}`);
+                log(`Remote stream active: ${simulatedRemoteStream.active}`);
+                
+                remoteVideo.onloadedmetadata = () => {
+                    log('Remote video metadata loaded');
+                    document.getElementById('remoteDebug').innerHTML = `
+                        Remote video status: Loading<br>
+                        Tracks: ${simulatedRemoteStream.getTracks().length}<br>
+                        Video tracks: ${simulatedRemoteStream.getVideoTracks().length}<br>
+                        Audio tracks: ${simulatedRemoteStream.getAudioTracks().length}<br>
+                        Stream active: ${simulatedRemoteStream.active}
+                    `;
+                };
+                
+                remoteVideo.oncanplay = () => {
+                    log('Remote video can play');
+                    document.getElementById('remoteDebug').innerHTML += '<br>Can play: YES';
+                };
+                
+                remoteVideo.onplay = () => {
+                    log('Remote video started playing', 'success');
+                    updateStatus('Remote video is playing successfully', 'success');
+                    document.getElementById('remoteDebug').innerHTML += '<br>Status: PLAYING';
+                };
+                
+                remoteVideo.onerror = (e) => {
+                    log(`Remote video error: ${e.target.error}`, 'error');
+                    updateStatus('Remote video error', 'error');
+                };
+                
+                remoteVideo.onpause = () => {
+                    log('Remote video paused', 'warning');
+                };
+                
+                // Try to play with multiple strategies
+                try {
+                    await remoteVideo.play();
+                    log('Remote video play() succeeded', 'success');
+                } catch (playError) {
+                    log(`Remote video play() failed: ${playError.message}`, 'error');
+                    
+                    // Try again after a delay
+                    setTimeout(async () => {
+                        try {
+                            await remoteVideo.play();
+                            log('Remote video play() succeeded on retry', 'success');
+                        } catch (retryError) {
+                            log(`Remote video play() failed on retry: ${retryError.message}`, 'error');
+                        }
+                    }, 1000);
+                }
+                
+            } catch (error) {
+                log(`Error creating remote stream: ${error.message}`, 'error');
+                updateStatus(`Remote stream failed: ${error.message}`, 'error');
+            }
+        }
+        
+        function testAutoplay() {
+            log('Testing autoplay policies...');
+            
+            // Check autoplay policy
+            if (typeof navigator.getAutoplayPolicy === 'function') {
+                const videoPolicy = navigator.getAutoplayPolicy('mediaelement');
+                const audioPolicy = navigator.getAutoplayPolicy('audiocontext');
+                log(`Video autoplay policy: ${videoPolicy}`);
+                log(`Audio autoplay policy: ${audioPolicy}`);
+            } else {
+                log('Autoplay policy API not supported');
+            }
+            
+            // Test if user has interacted with page
+            if (document.hasStoredUserActivation) {
+                log('Page has stored user activation');
+            } else {
+                log('Page does not have stored user activation');
+            }
+            
+            // Test media element autoplay
+            const testVideo = document.createElement('video');
+            testVideo.autoplay = true;
+            testVideo.muted = true;
+            testVideo.src = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMWF2YzEBAAAACGZyZWUAAAE5bWRhdAAAAK5mZBQYQgAPAGRhdGEAAAKbAMVFpFLTOPCYuO//AD//+/+OAAEa7dz9XGgAAQAAT/7i8KIe8GAAAhWEQAAAAe7d/ZtMYqzKKsyvbCXuQAABAGpvdHJ0eGlmVpQLdlVqAAo0YW1rcmNnAANpcmNkAAAAACcAAABRAAABKQAAABQAAABJAAADAAE5tvoHv4QbRCYZzgU4KmECDQAACBXLwQAM9AAAGvQABDAA';
+            
+            testVideo.oncanplay = () => {
+                log('Test video can play');
+            };
+            
+            testVideo.onplay = () => {
+                log('Test video started playing automatically', 'success');
+            };
+            
+            testVideo.onerror = () => {
+                log('Test video failed to play', 'error');
+            };
+            
+            document.body.appendChild(testVideo);
+            
+            setTimeout(() => {
+                document.body.removeChild(testVideo);
+                log('Autoplay test completed');
+            }, 3000);
+        }
+        
+        function clearLogs() {
+            document.getElementById('logs').innerHTML = '<h3>Debug Logs:</h3>';
+            updateStatus('Logs cleared', 'info');
+        }
+        
+        // Initialize
+        log('Video debug test page loaded');
+        log(`User agent: ${navigator.userAgent}`);
+        log(`Supports getUserMedia: ${!!navigator.mediaDevices?.getUserMedia}`);
+        log(`Supports WebRTC: ${!!window.RTCPeerConnection}`);
+    </script>
+</body>
+</html>

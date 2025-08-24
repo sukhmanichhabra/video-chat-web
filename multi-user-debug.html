@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-User Video Debug Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #222;
+            color: white;
+        }
+        
+        .test-container {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .user-section {
+            border: 2px solid #444;
+            padding: 15px;
+            border-radius: 8px;
+            background: #333;
+            flex: 1;
+        }
+        
+        .user-section h3 {
+            margin-top: 0;
+            color: #4CAF50;
+        }
+        
+        video {
+            width: 100%;
+            max-width: 300px;
+            height: 200px;
+            background: #000;
+            border: 1px solid #666;
+            margin: 10px 0;
+        }
+        
+        button {
+            padding: 8px 16px;
+            margin: 5px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        button:hover {
+            background: #45a049;
+        }
+        
+        button:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+        
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        .success { background: #4CAF50; }
+        .error { background: #f44336; }
+        .warning { background: #ff9800; }
+        .info { background: #2196F3; }
+        
+        .logs {
+            max-height: 200px;
+            overflow-y: auto;
+            background: #111;
+            padding: 10px;
+            border: 1px solid #444;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            margin-top: 10px;
+        }
+        
+        .connection-info {
+            background: #444;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Multi-User Video Debug Test</h1>
+    <p>This page simulates the React app's WebRTC functionality to debug video streaming issues.</p>
+    
+    <div class="test-container">
+        <div class="user-section">
+            <h3>User 1 (Local)</h3>
+            <video id="user1Video" autoplay muted playsinline></video>
+            <div>
+                <button onclick="startUser1()">Start Camera</button>
+                <button onclick="createOffer()" id="createOfferBtn" disabled>Create Offer</button>
+            </div>
+            <div class="status" id="user1Status">Ready</div>
+            <div class="connection-info" id="user1Info">Not connected</div>
+        </div>
+        
+        <div class="user-section">
+            <h3>User 2 (Remote)</h3>
+            <video id="user2Video" autoplay playsinline></video>
+            <div>
+                <button onclick="startUser2()">Start Camera</button>
+                <button onclick="acceptOffer()" id="acceptOfferBtn" disabled>Accept Offer</button>
+            </div>
+            <div class="status" id="user2Status">Ready</div>
+            <div class="connection-info" id="user2Info">Not connected</div>
+        </div>
+    </div>
+    
+    <div>
+        <button onclick="clearLogs()">Clear Logs</button>
+        <button onclick="checkConnections()">Check Connections</button>
+        <button onclick="testStreamCloning()">Test Stream Cloning</button>
+    </div>
+    
+    <div class="logs" id="logs"></div>
+
+    <script>
+        let user1Stream = null;
+        let user2Stream = null;
+        let peerConnection1 = null;
+        let peerConnection2 = null;
+        let offer = null;
+        
+        const iceServers = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+        };
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logsElement = document.getElementById('logs');
+            const logEntry = document.createElement('div');
+            logEntry.innerHTML = `[${timestamp}] ${message}`;
+            logEntry.style.color = type === 'error' ? '#f44336' : 
+                                  type === 'success' ? '#4CAF50' : 
+                                  type === 'warning' ? '#ff9800' : '#fff';
+            logsElement.appendChild(logEntry);
+            logsElement.scrollTop = logsElement.scrollHeight;
+            console.log(message);
+        }
+        
+        function updateStatus(element, message, type = 'info') {
+            document.getElementById(element).textContent = message;
+            document.getElementById(element).className = `status ${type}`;
+        }
+        
+        async function startUser1() {
+            try {
+                log('User 1: Requesting camera access...');
+                user1Stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480 },
+                    audio: true
+                });
+                
+                const video = document.getElementById('user1Video');
+                video.srcObject = user1Stream;
+                
+                log(`User 1: Got stream with ${user1Stream.getTracks().length} tracks`, 'success');
+                updateStatus('user1Status', 'Camera active', 'success');
+                document.getElementById('createOfferBtn').disabled = false;
+                
+                // Create peer connection
+                peerConnection1 = new RTCPeerConnection(iceServers);
+                
+                // Add tracks
+                user1Stream.getTracks().forEach(track => {
+                    log(`User 1: Adding track: ${track.kind}`);
+                    peerConnection1.addTrack(track, user1Stream);
+                });
+                
+                // Set up connection monitoring
+                peerConnection1.onconnectionstatechange = () => {
+                    log(`User 1 connection state: ${peerConnection1.connectionState}`);
+                    document.getElementById('user1Info').textContent = 
+                        `Connection: ${peerConnection1.connectionState}`;
+                };
+                
+                peerConnection1.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        log('User 1: ICE candidate generated');
+                        // In real app, this would be sent via socket
+                        if (peerConnection2) {
+                            peerConnection2.addIceCandidate(event.candidate)
+                                .then(() => log('User 2: Added ICE candidate from User 1'))
+                                .catch(e => log(`User 2: Failed to add ICE candidate: ${e}`, 'error'));
+                        }
+                    }
+                };
+                
+                peerConnection1.ontrack = (event) => {
+                    log(`User 1: Received track: ${event.track.kind}`);
+                    const [remoteStream] = event.streams;
+                    if (remoteStream) {
+                        log('User 1: Setting remote stream (this should not happen in this test)');
+                    }
+                };
+                
+            } catch (error) {
+                log(`User 1 error: ${error.message}`, 'error');
+                updateStatus('user1Status', 'Camera failed', 'error');
+            }
+        }
+        
+        async function startUser2() {
+            try {
+                log('User 2: Requesting camera access...');
+                user2Stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480 },
+                    audio: true
+                });
+                
+                const video = document.getElementById('user2Video');
+                video.srcObject = user2Stream;
+                
+                log(`User 2: Got stream with ${user2Stream.getTracks().length} tracks`, 'success');
+                updateStatus('user2Status', 'Camera active', 'success');
+                
+                // Create peer connection
+                peerConnection2 = new RTCPeerConnection(iceServers);
+                
+                // Add tracks
+                user2Stream.getTracks().forEach(track => {
+                    log(`User 2: Adding track: ${track.kind}`);
+                    peerConnection2.addTrack(track, user2Stream);
+                });
+                
+                // Set up connection monitoring
+                peerConnection2.onconnectionstatechange = () => {
+                    log(`User 2 connection state: ${peerConnection2.connectionState}`);
+                    document.getElementById('user2Info').textContent = 
+                        `Connection: ${peerConnection2.connectionState}`;
+                };
+                
+                peerConnection2.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        log('User 2: ICE candidate generated');
+                        // In real app, this would be sent via socket
+                        if (peerConnection1) {
+                            peerConnection1.addIceCandidate(event.candidate)
+                                .then(() => log('User 1: Added ICE candidate from User 2'))
+                                .catch(e => log(`User 1: Failed to add ICE candidate: ${e}`, 'error'));
+                        }
+                    }
+                };
+                
+                peerConnection2.ontrack = (event) => {
+                    log(`User 2: Received track: ${event.track.kind}`);
+                    const [remoteStream] = event.streams;
+                    if (remoteStream) {
+                        log('User 2: Got remote stream!', 'success');
+                        log(`Remote stream has ${remoteStream.getTracks().length} tracks`);
+                        
+                        // Create a new video element to display remote stream
+                        const remoteVideo = document.createElement('video');
+                        remoteVideo.autoplay = true;
+                        remoteVideo.playsinline = true;
+                        remoteVideo.style.border = '2px solid #4CAF50';
+                        remoteVideo.style.marginTop = '10px';
+                        remoteVideo.srcObject = remoteStream;
+                        
+                        remoteVideo.onloadedmetadata = () => {
+                            log('User 2: Remote video metadata loaded', 'success');
+                        };
+                        
+                        remoteVideo.onplay = () => {
+                            log('User 2: Remote video started playing!', 'success');
+                        };
+                        
+                        remoteVideo.onerror = (e) => {
+                            log(`User 2: Remote video error: ${e}`, 'error');
+                        };
+                        
+                        document.querySelector('.user-section:last-child').appendChild(remoteVideo);
+                    }
+                };
+                
+            } catch (error) {
+                log(`User 2 error: ${error.message}`, 'error');
+                updateStatus('user2Status', 'Camera failed', 'error');
+            }
+        }
+        
+        async function createOffer() {
+            if (!peerConnection1) {
+                log('User 1: No peer connection', 'error');
+                return;
+            }
+            
+            try {
+                log('User 1: Creating offer...');
+                offer = await peerConnection1.createOffer();
+                await peerConnection1.setLocalDescription(offer);
+                
+                log('User 1: Offer created and set as local description', 'success');
+                document.getElementById('acceptOfferBtn').disabled = false;
+                
+            } catch (error) {
+                log(`User 1: Error creating offer: ${error.message}`, 'error');
+            }
+        }
+        
+        async function acceptOffer() {
+            if (!peerConnection2 || !offer) {
+                log('User 2: No peer connection or offer', 'error');
+                return;
+            }
+            
+            try {
+                log('User 2: Setting remote description from offer...');
+                await peerConnection2.setRemoteDescription(offer);
+                
+                log('User 2: Creating answer...');
+                const answer = await peerConnection2.createAnswer();
+                await peerConnection2.setLocalDescription(answer);
+                
+                log('User 2: Answer created and set as local description', 'success');
+                
+                // Send answer back to user 1 (simulated)
+                log('User 1: Setting remote description from answer...');
+                await peerConnection1.setRemoteDescription(answer);
+                
+                log('WebRTC handshake completed!', 'success');
+                
+            } catch (error) {
+                log(`User 2: Error accepting offer: ${error.message}`, 'error');
+            }
+        }
+        
+        function checkConnections() {
+            log('=== CONNECTION STATUS ===');
+            if (peerConnection1) {
+                log(`User 1 connection state: ${peerConnection1.connectionState}`);
+                log(`User 1 ICE state: ${peerConnection1.iceConnectionState}`);
+                log(`User 1 signaling state: ${peerConnection1.signalingState}`);
+                log(`User 1 senders: ${peerConnection1.getSenders().length}`);
+            }
+            
+            if (peerConnection2) {
+                log(`User 2 connection state: ${peerConnection2.connectionState}`);
+                log(`User 2 ICE state: ${peerConnection2.iceConnectionState}`);
+                log(`User 2 signaling state: ${peerConnection2.signalingState}`);
+                log(`User 2 senders: ${peerConnection2.getSenders().length}`);
+            }
+        }
+        
+        function testStreamCloning() {
+            if (!user1Stream) {
+                log('No stream to clone', 'error');
+                return;
+            }
+            
+            log('Testing stream cloning...');
+            const clonedStream = user1Stream.clone();
+            log(`Cloned stream has ${clonedStream.getTracks().length} tracks`);
+            
+            const testVideo = document.createElement('video');
+            testVideo.autoplay = true;
+            testVideo.muted = true;
+            testVideo.playsinline = true;
+            testVideo.style.width = '200px';
+            testVideo.style.height = '150px';
+            testVideo.style.border = '2px solid orange';
+            testVideo.srcObject = clonedStream;
+            
+            testVideo.onplay = () => {
+                log('Cloned stream playing successfully', 'success');
+                setTimeout(() => {
+                    document.body.removeChild(testVideo);
+                    log('Removed test video element');
+                }, 5000);
+            };
+            
+            document.body.appendChild(testVideo);
+        }
+        
+        function clearLogs() {
+            document.getElementById('logs').innerHTML = '';
+        }
+        
+        // Initialize
+        log('Multi-user video debug test loaded');
+        log(`Browser: ${navigator.userAgent}`);
+        log(`WebRTC supported: ${!!window.RTCPeerConnection}`);
+        log(`getUserMedia supported: ${!!navigator.mediaDevices?.getUserMedia}`);
+    </script>
+</body>
+</html>
